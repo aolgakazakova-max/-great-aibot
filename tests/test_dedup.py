@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from redis.exceptions import RedisError
 
@@ -40,6 +40,12 @@ def item(item_id: str) -> NewsItemCreate:
     )
 
 
+def db_session(inserted_ids: list[str]) -> AsyncMock:
+    session = AsyncMock()
+    session.scalars.return_value = Mock(all=Mock(return_value=inserted_ids))
+    return session
+
+
 class NewsIdentityTests(unittest.TestCase):
     def test_normalize_url_keeps_meaningful_query(self):
         self.assertEqual(
@@ -75,19 +81,33 @@ class RedisClaimTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_save_uses_database_conflict_result_and_releases_claim(self):
         redis = FakeRedis()
-        session = AsyncMock()
-        session.scalar.side_effect = ['site:one', None]
+        session = db_session(['site:one'])
         saved = await save_news(session, redis, [item('site:one'), item('site:two')])
         self.assertEqual(saved, 1)
-        self.assertEqual(session.commit.await_count, 2)
+        session.commit.assert_awaited_once()
         self.assertEqual(redis.values, {})
-        statement = session.scalar.await_args_list[0].args[0]
+        statement = session.scalars.await_args.args[0]
         self.assertIn('ON CONFLICT (id) DO NOTHING', str(statement))
+
+    async def test_save_skips_items_claimed_by_another_worker(self):
+        redis = FakeRedis()
+        redis.values['news:claim:site:one'] = 'other-worker'
+        session = db_session(['site:two'])
+        self.assertEqual(await save_news(session, redis, [item('site:one'), item('site:two')]), 1)
+        rows = session.scalars.await_args.args[0].compile().params
+        self.assertNotIn('site:one', rows.values())
+        self.assertEqual(redis.values, {'news:claim:site:one': 'other-worker'})
+
+    async def test_save_dedupes_batch_without_redis(self):
+        session = db_session(['site:one'])
+        self.assertEqual(await save_news(session, None, [item('site:one'), item('site:one')]), 1)
+        params = session.scalars.await_args.args[0].compile().params
+        self.assertEqual(list(params.values()).count('site:one'), 1)
 
     async def test_save_rolls_back_and_releases_claim_on_error(self):
         redis = FakeRedis()
         session = AsyncMock()
-        session.scalar.side_effect = RuntimeError('database unavailable')
+        session.scalars.side_effect = RuntimeError('database unavailable')
         with self.assertRaises(RuntimeError):
             await save_news(session, redis, [item('site:one')])
         session.rollback.assert_awaited_once()
@@ -96,8 +116,7 @@ class RedisClaimTests(unittest.IsolatedAsyncioTestCase):
     async def test_save_uses_database_when_redis_is_unavailable(self):
         redis = FakeRedis()
         redis.set = AsyncMock(side_effect=RedisError('offline'))
-        session = AsyncMock()
-        session.scalar.return_value = 'site:one'
+        session = db_session(['site:one'])
         self.assertEqual(await save_news(session, redis, [item('site:one')]), 1)
         session.commit.assert_awaited_once()
 

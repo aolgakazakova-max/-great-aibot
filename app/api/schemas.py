@@ -1,4 +1,5 @@
 import re
+from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from app.models import PostStatus, SourceType
@@ -125,3 +126,20 @@ class PostWithNews(PostRead):
     select(Post).options(selectinload(Post.news)) — иначе будет MissingGreenlet.
     """
     news: NewsItemRead
+
+
+class TaskStarted(BaseModel):
+    task_id: str
+
+
+class TaskStatus(BaseModel):
+    task_id: str
+    state: str
+    result: Any = None
+    error: str | None = None
+
+
+class FilterSettings(BaseModel):
+    keywords: list[str]
+    languages: list[str]
+    sources: list[str]

@@ -1,3 +1,23 @@
+# Общее для api, воркеров и beat: один образ и одно окружение.
+x-app: &app
+  build: .
+  env_file:
+    - .env
+  # Внутри Docker-сети сервисы доступны по имени, а не по localhost.
+  # Эти значения перекрывают *_HOST из .env (там localhost — для запуска с хоста).
+  environment:
+    POSTGRES_HOST: postgres
+    RABBITMQ_HOST: rabbitmq
+    REDIS_HOST: redis
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -40,25 +60,25 @@ services:
       retries: 10
 
   api:
-    build: .
-    env_file:
-      - .env
-    # Внутри Docker-сети сервисы доступны по имени, а не по localhost.
-    # Эти значения перекрывают *_HOST из .env (там localhost — для запуска с хоста).
-    environment:
-      POSTGRES_HOST: postgres
-      RABBITMQ_HOST: rabbitmq
-      REDIS_HOST: redis
+    <<: *app
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "8000:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: celery -A celery_worker worker -Q default -c 2 -n default@%h
+
+  # Очередь должна совпадать с task_routes в celery_worker.py.
+  # concurrency=1: одну TG-сессию нельзя использовать из нескольких процессов.
+  worker-telegram:
+    <<: *app
+    command: celery -A celery_worker worker -Q collect_telegram -c 1 -n telegram@%h
+
+  # Beat должен быть ровно один, иначе задачи по расписанию задвоятся.
+  beat:
+    <<: *app
+    command: celery -A celery_worker beat -s /tmp/celerybeat-schedule
 
 volumes:
   pg_data:

@@ -32,6 +32,25 @@ class Settings(BaseSettings):
     http_timeout: int = 15
     dedup_ttl_days: int = 7
 
+    filter_languages: str = 'ru'
+    filter_sources: str = ""
+    collect_interval_minutes: int = 30
+
+    @property
+    def celery_backend_url(self) -> str:
+        return f"redis://{self.redis_host}:{self.redis_port}/1"
+
+    @staticmethod
+    def _split(value: str) -> list[str]:
+        return [part.strip() for part in value.split(",") if part.strip()]
+
+    @property
+    def filter_languages_list(self) -> list[str]:
+        return [lang.lower() for lang in self._split(self.filter_languages)]
+
+    @property
+    def filter_sources_list(self) -> list[str]:
+        return self._split(self.filter_sources)
 
 
     @property

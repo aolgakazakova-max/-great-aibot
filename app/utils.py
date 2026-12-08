@@ -5,6 +5,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from langdetect import DetectorFactory
 from redis.asyncio import Redis
 
 from app.config import settings
@@ -23,6 +24,12 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0
 '''
+
+DetectorFactory.seed = 0
+MIN_LANG_TEXT=20
+
+
+#TODO реализовать функции для фильтрации
 
 
 def _sha256(value: str) -> str:
