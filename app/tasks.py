@@ -280,3 +280,7 @@ def enqueue_source(source: Source):
 def run_pipeline_task() -> None:
     """Запускается по расписанию beat: сайты и Telegram собираются параллельно в своих очередях."""
     group(collect_sites_task.s(), collect_channels_task.s()).apply_async()
+
+
+#TODO собрать посты , сгенерировать пост
+#TODO создать @celery_app_task()

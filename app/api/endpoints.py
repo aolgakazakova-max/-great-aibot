@@ -162,3 +162,7 @@ async def delete_keyword(keyword_id: int, session: SessionDep):
 #/tasks/{task_id} -GET
 
 #/filters - get
+
+
+
+#TODO /generate - генерирует пост
