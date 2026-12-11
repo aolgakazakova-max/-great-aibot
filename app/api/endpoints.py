@@ -1,7 +1,12 @@
 from typing import Annotated  # Annotated[тип, метаданные] — так FastAPI описывает зависимости
+from datetime import datetime, timezone
+
+from app.telegram.publisher import publish_message
+from app.config import settings
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status  # status — константы HTTP-кодов
-from sqlalchemy import select  # построитель SELECT-запросов
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError  # ошибка нарушения unique/foreign key
 from sqlalchemy.ext.asyncio import AsyncSession  # тип сессии для аннотаций
 
@@ -12,8 +17,25 @@ from app.api.schemas import (  # схемы запросов и ответов
     SourceRead,
     SourceUpdate,
     normalize_source_url,
+    PostCreate,
+    PostRead,
+    PostUpdate,
+    PostWithNews,
 )
-from app.models import Keyword, Source, SourceType, get_session  # ORM-модели и зависимость-сессия
+
+from app.ai.generator import generate_post
+from app.tasks import run_pipeline_task
+from celery_worker import celery_app
+
+from app.models import (
+    Keyword,
+    NewsItem,
+    Post,
+    PostStatus,
+    Source,
+    SourceType,
+    get_session,
+)  # ORM-модели и зависимость-сессия
 
 router = APIRouter(prefix="/api")  # группа эндпоинтов; prefix добавится ко всем путям ниже
 
@@ -157,8 +179,308 @@ async def delete_keyword(keyword_id: int, session: SessionDep):
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+
 #/pipiline-run - POST
 
 #/tasks/{task_id} -GET
 
 #/filters - get
+
+#  posts
+
+@router.get(
+    "/posts/",
+    response_model=list[PostWithNews],
+    tags=["posts"],
+)
+async def list_posts(
+    session: SessionDep,
+    status_filter: PostStatus | None = None,
+):
+    """Список постов с исходными новостями и необязательным фильтром по статусу."""
+    stmt = (
+        select(Post)
+        .options(selectinload(Post.news))
+        .order_by(Post.id)
+    )
+
+    if status_filter is not None:
+        stmt = stmt.where(Post.status == status_filter)
+
+    return (await session.scalars(stmt)).all()
+
+
+@router.post(
+    "/posts/",
+    response_model=PostWithNews,
+    status_code=status.HTTP_201_CREATED,
+    tags=["posts"],
+)
+async def create_post(data: PostCreate, session: SessionDep):
+    """Создать новый пост на основе существующей новости."""
+
+    news = await session.get(NewsItem, data.news_id)
+
+    if news is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Новость не найдена",
+        )
+
+    post = Post(news_id=data.news_id)
+
+    session.add(post)
+    await session.commit()
+
+    stmt = (
+        select(Post)
+        .options(selectinload(Post.news))
+        .where(Post.id == post.id)
+    )
+
+    return await session.scalar(stmt)
+
+@router.get(
+    "/posts/{post_id}",
+    response_model=PostWithNews,
+    tags=["posts"],
+)
+async def get_post(post_id: int, session: SessionDep):
+    """Получить один пост вместе с исходной новостью."""
+
+    stmt = (
+        select(Post)
+        .options(selectinload(Post.news))
+        .where(Post.id == post_id)
+    )
+
+    post = await session.scalar(stmt)
+
+    if post is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Пост не найден",
+        )
+
+    return post
+
+
+@router.patch(
+    "/posts/{post_id}",
+    response_model=PostWithNews,
+    tags=["posts"],
+)
+async def update_post(
+    post_id: int,
+    data: PostUpdate,
+    session: SessionDep,
+):
+    """Изменить текст поста или время запланированной публикации."""
+
+    post = await session.get(Post, post_id)
+
+    if post is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Пост не найден",
+        )
+
+    changes = data.model_dump(
+        exclude_unset=True,
+    )
+
+    for field, value in changes.items():
+        setattr(post, field, value)
+
+    await session.commit()
+
+    stmt = (
+        select(Post)
+        .options(selectinload(Post.news))
+        .where(Post.id == post_id)
+    )
+
+    return await session.scalar(stmt)
+
+@router.delete(
+    "/posts/{post_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["posts"],
+)
+async def delete_post(post_id: int, session: SessionDep):
+    """Удалить пост."""
+
+    post = await session.get(Post, post_id)
+
+    if post is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Пост не найден",
+        )
+
+    await session.delete(post)
+    await session.commit()
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+
+# ================================================================ AI generation
+
+@router.post(
+    "/posts/{post_id}/generate",
+    response_model=PostWithNews,
+    tags=["posts"],
+)
+async def generate_post_content(
+    post_id: int,
+    session: SessionDep,
+):
+    """Сгенерировать текст поста на основе связанной новости."""
+
+    stmt = (
+        select(Post)
+        .options(selectinload(Post.news))
+        .where(Post.id == post_id)
+    )
+
+    post = await session.scalar(stmt)
+
+    if post is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Пост не найден",
+        )
+
+    post.content = generate_post(post.news)
+    post.status = PostStatus.generated
+
+    await session.commit()
+
+    return post
+
+
+
+# ================================================================ Telegram publication
+
+@router.post(
+    "/posts/{post_id}/publish",
+    response_model=PostWithNews,
+    tags=["posts"],
+)
+async def publish_post(
+    post_id: int,
+    session: SessionDep,
+):
+    """Опубликовать подготовленный пост в Telegram."""
+
+    stmt = (
+        select(Post)
+        .options(selectinload(Post.news))
+        .where(Post.id == post_id)
+    )
+
+    post = await session.scalar(stmt)
+
+    if post is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Пост не найден",
+        )
+
+    if not post.content or not post.content.strip():
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "У поста нет текста для публикации",
+        )
+
+    if post.status != PostStatus.generated:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Сначала необходимо сгенерировать пост",
+        )
+
+    print("DEBUG TG_CHANNEL:", repr(settings.tg_channel))
+
+    if not settings.tg_channel:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Не настроен TG_CHANNEL в .env",
+        )
+
+    try:
+        message_id = await publish_message(
+            channel=settings.tg_channel,
+            text=post.content,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"Ошибка публикации в Telegram: {e}",
+        )
+
+    post.telegram_message_id = message_id
+    post.published_at = datetime.now(timezone.utc)
+    post.status = PostStatus.published
+
+    await session.commit()
+
+    return post
+
+
+# ================================================================ Pipeline
+
+@router.post(
+    "/pipeline-run",
+    tags=["pipeline"],
+)
+async def start_pipeline():
+    """Запустить сбор новостей через Celery."""
+
+    task = run_pipeline_task.delay()
+
+    return {
+        "task_id": task.id,
+        "status": "started",
+    }
+
+
+# ================================================================ Tasks
+
+@router.get(
+    "/tasks/{task_id}",
+    tags=["tasks"],
+)
+async def get_task_status(task_id: str):
+    """Получить состояние фоновой задачи Celery."""
+
+    task_result = celery_app.AsyncResult(task_id)
+
+    response = {
+        "task_id": task_id,
+        "status": task_result.status,
+    }
+
+    if task_result.ready():
+        if task_result.successful():
+            response["result"] = task_result.result
+        else:
+            response["error"] = str(task_result.result)
+
+    return response
+
+
+# ================================================================ Filters
+
+@router.get(
+    "/filters",
+    tags=["filters"],
+)
+async def get_filters():
+    """Получить текущие настройки фильтрации новостей."""
+
+    return {
+        "languages": settings.filter_languages_list,
+        "sources": settings.filter_sources_list,
+        "collect_interval_minutes": settings.collect_interval_minutes,
+    }

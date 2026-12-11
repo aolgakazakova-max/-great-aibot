@@ -2,14 +2,29 @@ import enum
 from collections.abc import AsyncIterator
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, MetaData, String, Text
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    MetaData,
+    String,
+    Text,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
 
 
-engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+engine = create_async_engine(
+    settings.database_url,
+    poolclass=NullPool,
+)
+
 SessionLocal = async_sessionmaker(engine, autoflush=False, expire_on_commit=False)
 
 
@@ -54,6 +69,14 @@ class Source(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class Keyword(Base):
+    __tablename__ = 'keywords'
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word: Mapped[str] = mapped_column(String(100), unique=True)
+
+
+
 class NewsItem(Base):
     __tablename__ = 'news_items'
 
@@ -86,5 +109,18 @@ class Post(Base):
         default=PostStatus.new,
         index=True,
     )
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    telegram_message_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     news: Mapped['NewsItem'] = relationship(back_populates='posts')

@@ -106,8 +106,12 @@ class PostCreate(BaseModel):
 
 
 class PostUpdate(BaseModel):
-    status: PostStatus
-    published_at: AwareDatetime | None = None
+    """PATCH: редактирование текста и времени публикации."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    content: str | None = None
+    scheduled_at: AwareDatetime | None = None
 
 
 class PostRead(BaseModel):
@@ -115,16 +119,17 @@ class PostRead(BaseModel):
 
     id: int
     news_id: str
+    content: str | None
     status: PostStatus
     published_at: AwareDatetime | None
+    scheduled_at: AwareDatetime | None
+    telegram_message_id: int | None
+    error_message: str | None
 
 
 class PostWithNews(PostRead):
-    """Пост вместе с новостью.
+    """Пост вместе с исходной новостью."""
 
-    С AsyncSession связь нужно подгрузить заранее:
-    select(Post).options(selectinload(Post.news)) — иначе будет MissingGreenlet.
-    """
     news: NewsItemRead
 
 
@@ -143,3 +148,14 @@ class FilterSettings(BaseModel):
     keywords: list[str]
     languages: list[str]
     sources: list[str]
+
+
+class KeywordCreate(BaseModel):
+    word: str = Field(min_length=1, max_length=100)
+
+
+class KeywordRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    word: str
