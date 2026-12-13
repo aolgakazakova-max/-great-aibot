@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     openai_api_key: str = ''
     openai_model: str = 'gpt-4o-mini'
 
+    openai_proxy: str = ''
+    openai_timeout: int = 60
+    openai_max_retries: int = 3
+    openai_max_tokens: int = 800
+    openai_temperature: float | None = None
+    generate_batch_size: int = 10
+
     tg_api_id: int | None = None
     tg_api_hash: str = ""
     tg_session: str = ""

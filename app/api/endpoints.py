@@ -352,7 +352,7 @@ async def generate_post_content(
             "Пост не найден",
         )
 
-    post.content = generate_post(post.news)
+    post.content = await generate_post(post.news)
     post.status = PostStatus.generated
 
     await session.commit()

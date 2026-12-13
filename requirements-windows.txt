@@ -17,6 +17,9 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 opentelemetry-api==1.45.3
 pydantic==2.14.4
+opentelemetry-api==1.45.3
+openai==3.65.0
+pydantic==2.14.4
 pydantic_core==2.50.5
 pydantic-settings==2.16.3
 python-dotenv==1.2.4
