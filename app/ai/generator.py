@@ -1,4 +1,3 @@
-
 from app.ai.openai_client import complete
 from app.config import settings
 from app.models import NewsItem

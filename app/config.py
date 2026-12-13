@@ -1,7 +1,12 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file='.env', extra='ignore', env_ignore_empty=True)
+    model_config = SettingsConfigDict(
+        env_file='.env',
+        extra='ignore',
+        env_ignore_empty=True,
+    )
 
     postgres_user: str = 'aibot'
     postgres_password: str = 'aibot'
@@ -19,7 +24,6 @@ class Settings(BaseSettings):
 
     openai_api_key: str = ''
     openai_model: str = 'gpt-4o-mini'
-
     openai_proxy: str = ''
     openai_timeout: int = 60
     openai_max_retries: int = 3
@@ -28,9 +32,9 @@ class Settings(BaseSettings):
     generate_batch_size: int = 10
 
     tg_api_id: int | None = None
-    tg_api_hash: str = ""
-    tg_session: str = ""
-    tg_channel: str = ""
+    tg_api_hash: str = ''
+    tg_session: str = ''
+    tg_channel: str = ''
 
     log_level: str = 'INFO'
 
@@ -40,7 +44,7 @@ class Settings(BaseSettings):
     dedup_ttl_days: int = 7
 
     filter_languages: str = 'ru'
-    filter_sources: str = ""
+    filter_sources: str = ''
     collect_interval_minutes: int = 30
 
     @property
@@ -59,7 +63,6 @@ class Settings(BaseSettings):
     def filter_sources_list(self) -> list[str]:
         return self._split(self.filter_sources)
 
-
     @property
     def database_url(self):
         return (
@@ -69,9 +72,7 @@ class Settings(BaseSettings):
 
     @property
     def redis_url(self):
-        return (
-            f"redis://{self.redis_host}:{self.redis_port}"
-        )
+        return f"redis://{self.redis_host}:{self.redis_port}"
 
     @property
     def broker_url(self):
@@ -79,5 +80,6 @@ class Settings(BaseSettings):
             f"amqp://{self.rabbitmq_user}:{self.rabbitmq_password}"
             f"@{self.rabbitmq_host}:{self.rabbitmq_port}"
         )
+
 
 settings = Settings()

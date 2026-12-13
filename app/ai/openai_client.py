@@ -1,4 +1,3 @@
-
 import asyncio
 import logging
 import random
@@ -24,16 +23,19 @@ logger = logging.getLogger(__name__)
 
 class AIError(Exception):
     """Общая ошибка при работе с OpenAI."""
+
     pass
 
 
 class AIConfigError(AIError):
     """Ошибка настроек OpenAI: ключ, модель или баланс."""
+
     pass
 
 
 class AIUnavailable(AIError):
     """Временная недоступность OpenAI."""
+
     pass
 
 

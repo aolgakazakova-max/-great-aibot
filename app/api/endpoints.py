@@ -186,6 +186,7 @@ async def delete_keyword(keyword_id: int, session: SessionDep):
 
 #/filters - get
 
+
 #  posts
 
 @router.get(
@@ -484,3 +485,5 @@ async def get_filters():
         "sources": settings.filter_sources_list,
         "collect_interval_minutes": settings.collect_interval_minutes,
     }
+
+#TODO /generate - генерирует пост
