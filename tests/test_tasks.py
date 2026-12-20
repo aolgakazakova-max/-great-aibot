@@ -40,14 +40,37 @@ class FilterNewsTests(unittest.TestCase):
         items = [item('1', RU), item('2', EN)]
         self.assertEqual(tasks.filter_news(items, languages=[], sources=[]), items)
 
+    def test_filters_by_keyword_in_title(self):
+        items = [
+            item('1', 'Правительство обсуждает новые технологии искусственного интеллекта'),
+            item('2', 'Новости о спорте'),
+        ]
+        result = tasks.filter_news(items, languages=[], sources=[], keywords=['технологии'])
+        self.assertEqual([i.id for i in result], ['1'])
 
+    def test_filters_by_keyword_case_insensitive(self):
+        items = [item('1', 'Новости об OpenAI')]
+        result = tasks.filter_news(items, languages=[], sources=[], keywords=['openai'])
+        self.assertEqual([i.id for i in result], ['1'])
+
+    def test_filters_by_keyword_in_raw_text(self):
+        news = item('1', 'Обычный заголовок')
+        news.raw_text = 'Подробности о Python'
+        result = tasks.filter_news([news], languages=[], sources=[], keywords=['python'])
+        self.assertEqual([i.id for i in result], ['1'])
 class CollectTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.session = AsyncMock()
+
+        scalars_result = Mock()
+        scalars_result.all.return_value = []
+        self.session.scalars = AsyncMock(return_value=scalars_result)
+
         patcher = patch.object(tasks, 'save_news', AsyncMock(side_effect=lambda s, r, items: len(items)))
         self.save_news = patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = patch.object(tasks, 'filter_news', side_effect=lambda items: items)
+
+        patcher = patch.object(tasks, 'filter_news', side_effect=lambda items, **kwargs: items)
         patcher.start()
         self.addCleanup(patcher.stop)
 

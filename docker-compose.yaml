@@ -7,6 +7,7 @@ x-app: &app
   # Эти значения перекрывают *_HOST из .env (там localhost — для запуска с хоста).
   environment:
     POSTGRES_HOST: postgres
+    POSTGRES_PORT: 5432
     RABBITMQ_HOST: rabbitmq
     REDIS_HOST: redis
   restart: unless-stopped

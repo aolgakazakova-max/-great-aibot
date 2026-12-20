@@ -55,6 +55,7 @@ class SourceType(str, enum.Enum):
 class PostStatus(str, enum.Enum):
     new = 'new'
     generated = 'generated'
+    publishing = 'publishing'
     published = 'published'
     failed = 'failed'
 

@@ -1,7 +1,10 @@
 from typing import Annotated  # Annotated[тип, метаданные] — так FastAPI описывает зависимости
-from datetime import datetime, timezone
-
-from app.telegram.publisher import publish_message
+from app.telegram.publication import (
+    publish_post as execute_publication,
+    PublicationError,
+    PublicationConflict,
+    PublicationNotFound,
+)
 from app.config import settings
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status  # status — константы HTTP-кодов
@@ -24,7 +27,7 @@ from app.api.schemas import (  # схемы запросов и ответов
 )
 
 from app.ai.generator import generate_post
-from app.tasks import run_pipeline_task
+from app.tasks import run_pipeline_task, publish_post_task
 from celery_worker import celery_app
 
 from app.models import (
@@ -353,8 +356,9 @@ async def generate_post_content(
             "Пост не найден",
         )
 
-    post.content = await generate_post(post.news)
-    post.status = PostStatus.generated
+    completion = await generate_post(post.news)
+    post.content = completion.text
+    post.status = PostStatus.generated if completion.text else PostStatus.failed
 
     await session.commit()
 
@@ -364,69 +368,29 @@ async def generate_post_content(
 
 # ================================================================ Telegram publication
 
+
 @router.post(
     "/posts/{post_id}/publish",
-    response_model=PostWithNews,
+    response_model=None,
     tags=["posts"],
 )
 async def publish_post(
     post_id: int,
     session: SessionDep,
 ):
-    """Опубликовать подготовленный пост в Telegram."""
+    """Ставит публикацию поста в очередь Telegram-worker."""
 
-    stmt = (
-        select(Post)
-        .options(selectinload(Post.news))
-        .where(Post.id == post_id)
+    task = publish_post_task.apply_async(
+        args=[post_id],
+        queue='collect_telegram',
     )
 
-    post = await session.scalar(stmt)
+    return {
+        "task_id": task.id,
+        "status": "started",
+        "post_id": post_id,
+    }
 
-    if post is None:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "Пост не найден",
-        )
-
-    if not post.content or not post.content.strip():
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "У поста нет текста для публикации",
-        )
-
-    if post.status != PostStatus.generated:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Сначала необходимо сгенерировать пост",
-        )
-
-    print("DEBUG TG_CHANNEL:", repr(settings.tg_channel))
-
-    if not settings.tg_channel:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Не настроен TG_CHANNEL в .env",
-        )
-
-    try:
-        message_id = await publish_message(
-            channel=settings.tg_channel,
-            text=post.content,
-        )
-    except Exception as e:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            f"Ошибка публикации в Telegram: {e}",
-        )
-
-    post.telegram_message_id = message_id
-    post.published_at = datetime.now(timezone.utc)
-    post.status = PostStatus.published
-
-    await session.commit()
-
-    return post
 
 
 # ================================================================ Pipeline

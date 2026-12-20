@@ -1,4 +1,5 @@
-from app.ai.openai_client import complete
+
+from app.ai.openai_client import AICompletion, complete
 from app.config import settings
 from app.models import NewsItem
 
@@ -46,11 +47,16 @@ def generate_fallback(news: NewsItem) -> str:
     return content
 
 
-async def generate_post(news: NewsItem) -> str:
+async def generate_post(news: NewsItem) -> AICompletion:
     """Создать Telegram-пост с помощью OpenAI или шаблона."""
 
     if not settings.openai_api_key:
-        return generate_fallback(news)
+        return AICompletion(
+            text=generate_fallback(news),
+            model="fallback",
+            prompt_token=0,
+            completion_tokens=0,
+        )
 
     result = await complete(
         system=SYSTEM_PROMPT,
@@ -62,4 +68,9 @@ async def generate_post(news: NewsItem) -> str:
     if news.url:
         content += f"\n\nПодробнее: {news.url}"
 
-    return content
+    return AICompletion(
+        text=content,
+        model=result.model,
+        prompt_token=result.prompt_token,
+        completion_tokens=result.completion_tokens,
+    )

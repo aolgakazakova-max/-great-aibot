@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     filter_languages: str = 'ru'
     filter_sources: str = ''
     collect_interval_minutes: int = 30
+    publish_min_interval: int = 10
+    publish_batch_size: int = 3
 
     @property
     def celery_backend_url(self) -> str:
