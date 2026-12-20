@@ -29,7 +29,6 @@ DetectorFactory.seed = 0
 MIN_LANG_TEXT=20
 
 
-#TODO реализовать функции для фильтрации
 
 
 def _sha256(value: str) -> str:

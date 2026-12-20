@@ -450,4 +450,3 @@ async def get_filters():
         "collect_interval_minutes": settings.collect_interval_minutes,
     }
 
-#TODO /generate - генерирует пост
