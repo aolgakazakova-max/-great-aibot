@@ -56,7 +56,7 @@ cd aibot
 Создать файл `.env` на основе примера:
 
 ```powershell
-Copy-Item .env.example .env
+cp .env.example .env
 ```
 
 Заполнить `.env` необходимыми параметрами.
@@ -132,10 +132,10 @@ docker compose logs -f
 | DELETE | `/api/sources/{source_id}` | Удалить источник |
 | GET | `/api/keywords/` | Получить ключевые слова |
 | POST | `/api/keywords/` | Добавить ключевое слово |
-| GET | `/api/keywords/{keyword_id}` | Получить ключевое слово |
 | PATCH | `/api/keywords/{keyword_id}` | Изменить ключевое слово |
 | DELETE | `/api/keywords/{keyword_id}` | Удалить ключевое слово |
 | GET | `/api/posts/` | Получить посты |
+| POST | `/api/posts/` | Создать пост |
 | GET | `/api/posts/{post_id}` | Получить пост |
 | PATCH | `/api/posts/{post_id}` | Изменить пост |
 | DELETE | `/api/posts/{post_id}` | Удалить пост |
