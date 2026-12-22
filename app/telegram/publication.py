@@ -3,11 +3,11 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.models import Post, PostStatus
-from app.telegram.publisher import publish_message
-from sqlalchemy.orm import selectinload
+from app.telegram.publisher import PublishFloodWait, publish_message
 
 
 class PublicationError(Exception):
@@ -65,6 +65,16 @@ async def publish_post(
         post.telegram_message_id = message_id
         post.published_at = datetime.now(timezone.utc)
         post.status = PostStatus.published
+
+    except PublishFloodWait as exc:
+        post.status = PostStatus.generated
+        post.error_message = str(exc)
+
+        await session.commit()
+
+        raise PublicationError(
+            f"Telegram просит подождать {exc.seconds} секунд"
+        ) from exc
 
     except Exception as exc:
         post.status = PostStatus.failed
