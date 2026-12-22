@@ -49,7 +49,7 @@ AI Bot — приложение для автоматического сбора
 Клонировать репозиторий:
 
 ```bash
-git clone https://github.com/tamirlan1919/aibot.git
+git clone https://github.com/aolgakazakova-max/-great-aibot.git aibot
 cd aibot
 ```
 
