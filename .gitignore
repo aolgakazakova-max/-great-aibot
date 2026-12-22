@@ -7,3 +7,4 @@ venv/
 logs/
 .idea/
 .vscode/
+celerybeat-schedule
