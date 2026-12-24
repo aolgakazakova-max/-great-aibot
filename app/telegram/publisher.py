@@ -1,9 +1,9 @@
+
 import logging
 
 from telethon.errors import (
     FloodWaitError,
     MessageTooLongError,
-    RPCError,
 )
 
 from app.telegram.bot import make_client
@@ -28,6 +28,10 @@ class PublishFloodWait(PublishError):
         self.seconds = seconds
 
 
+class PublishUncertainError(PublishError):
+    """Неизвестно, принял ли Telegram сообщение."""
+
+
 async def publish_message(channel: str, text: str) -> int:
     """Отправить сообщение в Telegram и вернуть ID сообщения."""
 
@@ -37,14 +41,25 @@ async def publish_message(channel: str, text: str) -> int:
         )
 
     client = make_client()
-    await client.connect()
 
     try:
-        if not await client.is_user_authorized():
-            raise PublishError("Telethon не авторизован")
+        # Ошибки на этом этапе означают, что отправка ещё не начиналась.
+        try:
+            await client.connect()
 
-        entity = await client.get_entity(int(channel))
+            if not await client.is_user_authorized():
+                raise PublishError("Telethon не авторизован")
 
+            entity = await client.get_entity(int(channel))
+
+        except PublishError:
+            raise
+        except Exception as exc:
+            raise PublishError(
+                f"Ошибка до отправки сообщения: {exc}"
+            ) from exc
+
+        # После начала отправки результат некоторых ошибок неоднозначен.
         try:
             message = await client.send_message(
                 entity=entity,
@@ -58,11 +73,16 @@ async def publish_message(channel: str, text: str) -> int:
             raise PublishError(
                 "Telegram отклонил слишком длинное сообщение"
             ) from exc
-        except RPCError as exc:
-            logger.exception("Ошибка Telegram при публикации")
-            raise PublishError(f"Ошибка Telegram: {exc}") from exc
+        except Exception as exc:
+            logger.exception("Не удалось подтвердить отправку в Telegram")
+            raise PublishUncertainError(
+                f"Результат отправки неизвестен: {exc}"
+            ) from exc
 
         return message.id
 
     finally:
-        await client.disconnect()
+        try:
+            await client.disconnect()
+        except Exception:
+            logger.exception("Ошибка отключения клиента Telegram")

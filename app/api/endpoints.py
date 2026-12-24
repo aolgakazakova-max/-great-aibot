@@ -27,6 +27,7 @@ from app.api.schemas import (  # схемы запросов и ответов
 )
 
 from app.ai.generator import generate_post
+from app.ai.openai_client import AIError
 from app.tasks import run_pipeline_task, publish_post_task
 from celery_worker import celery_app
 
@@ -356,15 +357,30 @@ async def generate_post_content(
             "Пост не найден",
         )
 
-    completion = await generate_post(post.news)
-    post.content = completion.text
-    post.status = PostStatus.generated if completion.text else PostStatus.failed
+    try:
+        completion = await generate_post(post.news)
+        post.content = completion.text
+        post.status = (
+            PostStatus.generated if completion.text else PostStatus.failed
+        )
+        post.error_message = (
+            None if completion.text else "AI вернул пустой текст"
+        )
+
+    except AIError as exc:
+        post.status = PostStatus.failed
+        post.error_message = str(exc)
+
+        await session.commit()
+
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Ошибка генерации поста через AI",
+        ) from exc
 
     await session.commit()
 
     return post
-
-
 
 # ================================================================ Telegram publication
 
